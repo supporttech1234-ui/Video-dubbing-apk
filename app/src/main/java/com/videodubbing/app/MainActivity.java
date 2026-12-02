@@ -1804,8 +1804,18 @@ public class MainActivity extends Activity {
                             )
                     );
 
+                    Log.d(
+                            "VideoDubbing",
+                            "TRANSCRIBE: waiting for server response..."
+                    );
+
                     int code =
                             conn.getResponseCode();
+
+                    Log.d(
+                            "VideoDubbing",
+                            "TRANSCRIBE: server response code = " + code
+                    );
 
                     InputStream responseStream =
                             code >= 400

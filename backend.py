@@ -700,12 +700,9 @@ def translate_timestamped_segments_batch(
     tgt_lang="eng_Latn",
     role="Other"
 ):
-    """Translate all timestamped dialogue segments in one Groq request."""
-
-    from groq import Groq
-
+    """Translate timestamped dialogue segments using SMaLL-100."""
     if not segments:
-        raise RuntimeError("No segments available for batch translation")
+        raise RuntimeError("No segments available for translation")
 
     items = []
 
@@ -723,141 +720,54 @@ def translate_timestamped_segments_batch(
     if not items:
         raise RuntimeError("No usable dialogue segments for translation")
 
-    direction = f"{src_lang} -> {tgt_lang}"
-
-    if src_lang == "tam_Taml" and tgt_lang == "eng_Latn":
-        instruction = (
-            "Translate Tamil movie dialogue into natural spoken English "
-            "suitable for movie dubbing."
-        )
-    elif src_lang == "eng_Latn" and tgt_lang == "tam_Taml":
-        instruction = (
-            "Translate English movie dialogue into natural spoken Tamil "
-            "suitable for movie dubbing."
-        )
-    else:
-        instruction = (
-            "Translate the movie dialogue naturally for professional dubbing."
-        )
-
-    payload = json.dumps(items, ensure_ascii=False)
-
-    prompt = f"""You are a professional movie dialogue translator.
-
-Translation direction: {direction}
-
-{instruction}
-
-Preserve the meaning, emotion, tone, and dialogue style.
-Do not add explanations.
-Do not merge or split dialogue segments.
-Keep the exact segment order.
-
-Return ONLY valid JSON in this exact format:
-[
-  {{"index": 0, "translated_text": "..."}},
-  {{"index": 1, "translated_text": "..."}}
-]
-
-Dialogue segments:
-{payload}
-"""
-
     print(
-        f"BATCH TRANSLATION START: {len(items)} segments",
+        f"SMALL100 BATCH TRANSLATION START: {len(items)} segments",
         flush=True
     )
 
-    client = Groq(api_key=GROQ_API_KEY)
-
-    response = client.chat.completions.create(
-        model="qwen/qwen3.8-27b",
-        messages=[
-            {
-                "role": "system",
-                "content": (
-                    "You are a professional movie dialogue translator. "
-                    "Return only valid JSON."
-                )
-            },
-            {
-                "role": "user",
-                "content": prompt
-            }
-        ],
-        temperature=0.1,
-        max_completion_tokens=900,
-        include_reasoning=False
-    )
-
-    raw = response.choices[0].message.content.strip()
-
-    if not raw:
-        raise RuntimeError("Batch translation returned empty result")
-
-    print("BATCH TRANSLATION RAW:", raw, flush=True)
-
-    if raw.startswith("```"):
-        raw = raw.replace("```json", "", 1)
-        raw = raw.replace("```", "")
-        raw = raw.strip()
-
-    try:
-        translated_items = json.loads(raw)
-    except json.JSONDecodeError as e:
-        raise RuntimeError(
-            "Batch translation returned invalid JSON: " + str(e)
-        )
-
-    if not isinstance(translated_items, list):
-        raise RuntimeError("Batch translation result is not a JSON list")
-
-    result_map = {}
-
-    for item in translated_items:
-        if not isinstance(item, dict):
-            continue
-
-        index = item.get("index")
-        translated_text = str(
-            item.get("translated_text", "")
-        ).strip()
-
-        if index is None or not translated_text:
-            continue
-
-        result_map[int(index)] = translated_text
-
     translated_segments = []
 
-    for i, seg in enumerate(segments):
-        text = str(seg.get("text", "")).strip()
-
-        if not text or not any(ch.isalnum() for ch in text):
-            continue
-
-        translated = result_map.get(i, "").strip()
+    for item in items:
+        translated = translate_text(
+            item["text"],
+            src_lang=src_lang,
+            tgt_lang=tgt_lang
+        )
 
         if not translated:
             raise RuntimeError(
-                f"Missing batch translation for segment {i + 1}"
+                f"Empty SMaLL-100 translation for segment {item['index'] + 1}"
             )
 
         translated_segments.append({
-            "id": int(seg.get("id", i)),
-            "start": float(seg.get("start", 0)),
-            "end": float(seg.get("end", seg.get("start", 0))),
-            "text": text,
+            "id": item["index"],
+            "start": float(
+                segments[item["index"]].get("start", 0)
+            ),
+            "end": float(
+                segments[item["index"]].get(
+                    "end",
+                    segments[item["index"]].get("start", 0)
+                )
+            ),
+            "text": item["text"],
             "translated_text": translated
         })
 
+        print(
+            f"SMALL100 TRANSLATION: segment "
+            f"{item['index'] + 1}/{len(items)}",
+            flush=True
+        )
+
     if len(translated_segments) != len(items):
         raise RuntimeError(
-            "Batch translation count mismatch"
+            "SMaLL-100 translation count mismatch"
         )
 
     print(
-        f"BATCH TRANSLATION OK: {len(translated_segments)} segments",
+        f"SMALL100 BATCH TRANSLATION OK: "
+        f"{len(translated_segments)} segments",
         flush=True
     )
 
@@ -1344,16 +1254,30 @@ class Handler(BaseHTTPRequestHandler):
                 data.get("role", "Other")
             ).strip()
 
+            voice_gender = str(
+                data.get("voice_gender", "Male")
+            ).strip().lower()
+
             if direction == "ta-en":
                 src_lang = "tam_Taml"
                 tgt_lang = "eng_Latn"
-                tts_voice = "en-US-JennyNeural"
+
+                if voice_gender == "female":
+                    tts_voice = "en-US-AvaNeural"
+                else:
+                    tts_voice = "en-US-AndrewNeural"
+
                 tts_label = "English"
 
             elif direction == "en-ta":
                 src_lang = "eng_Latn"
                 tgt_lang = "tam_Taml"
-                tts_voice = "ta-IN-PallaviNeural"
+
+                if voice_gender == "female":
+                    tts_voice = "ta-IN-PallaviNeural"
+                else:
+                    tts_voice = "ta-IN-ValluvarNeural"
+
                 tts_label = "Tamil"
 
             else:
@@ -1530,7 +1454,7 @@ class Handler(BaseHTTPRequestHandler):
                         start = translated_srt_time(item.get("start", 0))
                         end = translated_srt_time(item.get("end", 0))
                         f.write(
-                            f"{index}\\n{start} --> {end}\\n{text}\\n\\n"
+                            f"{index}\n{start} --> {end}\n{text}\n\n"
                         )
 
                 print(
