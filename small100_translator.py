@@ -33,13 +33,22 @@ def _load_models():
     with open(os.path.join(BASE, "lang_tokens.json"), encoding="utf-8") as f:
         _LANG = json.load(f)["lang_to_id"]
 
+    session_options = ort.SessionOptions()
+    session_options.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
+    session_options.intra_op_num_threads = 1
+    session_options.inter_op_num_threads = 1
+    session_options.enable_cpu_mem_arena = False
+    session_options.enable_mem_pattern = False
+
     _encoder = ort.InferenceSession(
         os.path.join(BASE, "onnx", "encoder_model.onnx"),
+        sess_options=session_options,
         providers=["CPUExecutionProvider"]
     )
 
     _decoder = ort.InferenceSession(
         os.path.join(BASE, "onnx", "decoder_model_merged.onnx"),
+        sess_options=session_options,
         providers=["CPUExecutionProvider"]
     )
 
