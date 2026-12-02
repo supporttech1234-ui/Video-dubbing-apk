@@ -17,9 +17,9 @@ _LANG = None
 
 
 def _load_models():
-    global _encoder, _decoder, _vocab, _rank, _id_to_piece, _LANG
+    global _vocab, _rank, _id_to_piece, _LANG
 
-    if _encoder is not None:
+    if _vocab is not None:
         return
 
     with open(os.path.join(BASE, "tokenizer.json"), encoding="utf-8") as f:
@@ -33,24 +33,35 @@ def _load_models():
     with open(os.path.join(BASE, "lang_tokens.json"), encoding="utf-8") as f:
         _LANG = json.load(f)["lang_to_id"]
 
-    session_options = ort.SessionOptions()
-    session_options.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
-    session_options.intra_op_num_threads = 1
-    session_options.inter_op_num_threads = 1
-    session_options.enable_cpu_mem_arena = False
-    session_options.enable_mem_pattern = False
 
-    _encoder = ort.InferenceSession(
-        os.path.join(BASE, "onnx", "encoder_model.onnx"),
-        sess_options=session_options,
-        providers=["CPUExecutionProvider"]
-    )
+def _session_options():
+    opts = ort.SessionOptions()
+    opts.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
+    opts.intra_op_num_threads = 1
+    opts.inter_op_num_threads = 1
+    opts.enable_cpu_mem_arena = False
+    opts.enable_mem_pattern = False
+    return opts
 
-    _decoder = ort.InferenceSession(
-        os.path.join(BASE, "onnx", "decoder_model_merged.onnx"),
-        sess_options=session_options,
-        providers=["CPUExecutionProvider"]
-    )
+
+def _load_encoder():
+    global _encoder
+    if _encoder is None:
+        _encoder = ort.InferenceSession(
+            os.path.join(BASE, "onnx", "encoder_model.onnx"),
+            sess_options=_session_options(),
+            providers=["CPUExecutionProvider"]
+        )
+
+
+def _load_decoder():
+    global _decoder
+    if _decoder is None:
+        _decoder = ort.InferenceSession(
+            os.path.join(BASE, "onnx", "decoder_model_merged.onnx"),
+            sess_options=_session_options(),
+            providers=["CPUExecutionProvider"]
+        )
 
 
 def bpe(text):
@@ -89,7 +100,11 @@ def decode(ids):
 
 
 def translate(text, source_lang, target_lang):
+    global _encoder, _decoder
+    import gc
+
     _load_models()
+    _load_encoder()
 
     source_lang = source_lang.lower()
     target_lang = target_lang.lower()
@@ -109,6 +124,12 @@ def translate(text, source_lang, target_lang):
             "attention_mask": np.ones((1, len(src)), dtype=np.int64)
         }
     )[0]
+
+    # Release the large encoder ONNX session before loading decoder.
+    _encoder = None
+    gc.collect()
+
+    _load_decoder()
 
     enc_len = len(src)
     past = {}
@@ -172,4 +193,12 @@ def translate(text, source_lang, target_lang):
         cur = next_id
         use_cache = True
 
-    return decode(generated)
+    result = decode(generated)
+
+    # Release the large decoder session after each translation.
+    _decoder = None
+    del enc
+    del out
+    gc.collect()
+
+    return result
