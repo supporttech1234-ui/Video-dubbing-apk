@@ -449,6 +449,23 @@ def translate_movie_dialogue(text, src_lang="tam_Taml", tgt_lang="eng_Latn", rol
 
     return "\n".join(translated_segments)
 
+def log_memory(label):
+    try:
+        import resource
+        usage = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+        # Linux reports ru_maxrss in KB
+        print(
+            f"MEMORY {label}: {usage / 1024:.1f} MB",
+            flush=True
+        )
+    except Exception as e:
+        print(
+            "MEMORY LOG ERROR:",
+            repr(e),
+            flush=True
+        )
+
+
 def translate_text(text, src_lang="tam_Taml", tgt_lang="eng_Latn"):
     if not text.strip():
         return ""
@@ -1298,6 +1315,7 @@ class Handler(BaseHTTPRequestHandler):
             transcript = clean_transcript(transcript)
 
             try:
+                log_memory("TRANSLATION/TTS START")
                 print(
                     "TRANSLATION/TTS: processing timestamped segments...",
                     flush=True
