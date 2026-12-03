@@ -1483,7 +1483,8 @@ async function startDubbing() {
             AndroidBridge.uploadSelectedVideo(
                 document.getElementById("originalLanguage").value,
                 document.getElementById("dubLanguage").value,
-                "Other"
+                "Other",
+                voiceMode
             );
         } catch (e) {
             console.error("AndroidBridge call failed:", e);

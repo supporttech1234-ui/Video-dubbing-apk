@@ -1224,38 +1224,69 @@ class Handler(BaseHTTPRequestHandler):
                 data.get("role", "Other")
             ).strip()
 
-            voice_gender = str(
-                data.get("voice_gender", "Male")
+            voice_mode = str(
+                data.get("voice_mode", "multi")
             ).strip().lower()
 
-            if direction == "ta-en":
-                src_lang = "tam_Taml"
-                tgt_lang = "eng_Latn"
+            language_directions = {
+                "en": ("eng_Latn", "English"),
+                "es": ("spa_Latn", "Spanish"),
+                "ta": ("tam_Taml", "Tamil"),
+                "hi": ("hin_Deva", "Hindi"),
+                "zh": ("zho_Hans", "Chinese"),
+                "fr": ("fra_Latn", "French"),
+                "pt": ("por_Latn", "Portuguese"),
+                "de": ("deu_Latn", "German"),
+                "ja": ("jpn_Jpan", "Japanese"),
+                "ko": ("kor_Hang", "Korean"),
+            }
 
-                if voice_gender == "female":
-                    tts_voice = "en-US-AvaNeural"
-                else:
-                    tts_voice = "en-US-AndrewNeural"
+            if "-" not in direction:
+                self.send_json(
+                    {"error": "Invalid direction: " + direction},
+                    400
+                )
+                return
 
-                tts_label = "English"
+            src_code, tgt_code = direction.split("-", 1)
 
-            elif direction == "en-ta":
-                src_lang = "eng_Latn"
-                tgt_lang = "tam_Taml"
-
-                if voice_gender == "female":
-                    tts_voice = "ta-IN-PallaviNeural"
-                else:
-                    tts_voice = "ta-IN-ValluvarNeural"
-
-                tts_label = "Tamil"
-
-            else:
+            if (
+                src_code not in language_directions
+                or tgt_code not in language_directions
+            ):
                 self.send_json(
                     {"error": "Unsupported direction: " + direction},
                     400
                 )
                 return
+
+            src_lang = language_directions[src_code][0]
+            tgt_lang = language_directions[tgt_code][0]
+            tts_label = language_directions[tgt_code][1]
+
+            if voice_mode == "one":
+                one_voice_map = {
+                    "en": "en-US-AndrewNeural",
+                    "es": "es-ES-AlvaroNeural",
+                    "ta": "ta-IN-ValluvarNeural",
+                    "hi": "hi-IN-MadhurNeural",
+                    "zh": "zh-CN-YunjianNeural",
+                    "fr": "fr-FR-HenriNeural",
+                    "pt": "pt-BR-AntonioNeural",
+                    "de": "de-DE-ChristophNeural",
+                    "ja": "ja-JP-KeitaNeural",
+                    "ko": "ko-KR-InJoonNeural",
+                }
+
+                tts_voice = one_voice_map.get(
+                    tgt_code,
+                    one_voice_map["en"]
+                )
+            else:
+                tts_voice = get_multivoice_voice(
+                    role,
+                    direction
+                )
 
             if not transcript:
                 self.send_json(

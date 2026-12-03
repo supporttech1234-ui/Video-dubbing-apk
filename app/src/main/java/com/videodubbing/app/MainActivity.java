@@ -1583,7 +1583,8 @@ public class MainActivity extends Activity {
         public void uploadSelectedVideo(
                 String originalLanguage,
                 String dubLanguage,
-                String role
+                String role,
+                String voiceMode
         ) {
 
             Log.d("VideoDubbing", "UPLOAD_SELECTED_VIDEO CALLED");
@@ -1976,7 +1977,8 @@ String originalSrtContent =
                                     dubLanguage,
                                     videoFile,
                                     role,
-                                    originalSrtContent
+                                    originalSrtContent,
+                                    voiceMode
                             );
 
                         } catch (Exception parseError) {
@@ -2531,7 +2533,8 @@ String originalSrtContent =
                 String dubLanguage,
                 String videoFile,
                 String role,
-                String originalSrtContent
+                String originalSrtContent,
+                String voiceMode
         ) {
 
             new Thread(() -> {
@@ -2589,26 +2592,23 @@ String originalSrtContent =
                                     segments.toString()
                     );
 
-                    String direction;
+                    String sourceLang =
+                            originalLanguage == null
+                                    ? "ta"
+                                    : originalLanguage.trim().toLowerCase();
 
-                    if ("ta".equalsIgnoreCase(originalLanguage)
-                            && "en".equalsIgnoreCase(dubLanguage)) {
+                    String targetLang =
+                            dubLanguage == null
+                                    ? "en"
+                                    : dubLanguage.trim().toLowerCase();
 
-                        direction = "ta-en";
-
-                    } else if ("en".equalsIgnoreCase(originalLanguage)
-                            && "ta".equalsIgnoreCase(dubLanguage)) {
-
-                        direction = "en-ta";
-
-                    } else if ("ta".equalsIgnoreCase(dubLanguage)) {
-
-                        direction = "en-ta";
-
-                    } else {
-
-                        direction = "ta-en";
+                    // Auto-detect currently uses Tamil transcription on the backend.
+                    if ("auto".equals(sourceLang) || sourceLang.isEmpty()) {
+                        sourceLang = "ta";
                     }
+
+                    String direction =
+                            sourceLang + "-" + targetLang;
 
                     request.put(
                             "direction",
