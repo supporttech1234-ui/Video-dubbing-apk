@@ -31,7 +31,39 @@ def _load_models():
     _id_to_piece = {v: k for k, v in _vocab.items()}
 
     with open(os.path.join(BASE, "lang_tokens.json"), encoding="utf-8") as f:
-        _LANG = json.load(f)["lang_to_id"]
+        all_langs = json.load(f)["lang_to_id"]
+
+    allowed_languages = {
+        "eng_Latn",
+        "spa_Latn",
+        "tam_Taml",
+        "hin_Deva",
+        "zho_Hans",
+        "fra_Latn",
+        "por_Latn",
+        "deu_Latn",
+        "jpn_Jpan",
+        "kor_Hang",
+    }
+
+    language_map = {
+        "eng_Latn": "en",
+        "spa_Latn": "es",
+        "tam_Taml": "ta",
+        "hin_Deva": "hi",
+        "zho_Hans": "zh",
+        "fra_Latn": "fr",
+        "por_Latn": "pt",
+        "deu_Latn": "de",
+        "jpn_Jpan": "ja",
+        "kor_Hang": "ko",
+    }
+
+    _LANG = {
+        canonical.lower(): all_langs[small100_code]
+        for canonical, small100_code in language_map.items()
+        if small100_code in all_langs
+    }
 
 
 def _session_options():

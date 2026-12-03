@@ -11,7 +11,6 @@ import small100_translator
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 UPLOAD_DIR = os.path.join(BASE_DIR, "uploads")
 GROQ_API_KEY = ""
-GOOGLE_TRANSLATE_API_KEY = ""
 env_path = os.path.join(BASE_DIR, ".env")
 if os.path.exists(env_path):
     with open(env_path, encoding="utf-8") as f:
@@ -23,9 +22,6 @@ if os.path.exists(env_path):
 if not GROQ_API_KEY:
     GROQ_API_KEY = os.environ.get("GROQ_API_KEY", "")
 
-GOOGLE_TRANSLATE_API_KEY = os.environ.get(
-    "GOOGLE_TRANSLATE_API_KEY", ""
-)
 if GROQ_API_KEY:
     print("GROQ_API_KEY: configured")
 else:
@@ -421,93 +417,6 @@ DIALOGUES:
     return result
 
 
-def google_translate_text(text, src_lang="tam_Taml", tgt_lang="eng_Latn"):
-    """
-    Google Cloud Translation REST API.
-    Uses an API key from GOOGLE_TRANSLATE_API_KEY.
-    """
-    if not text.strip():
-        return ""
-
-    if not GOOGLE_TRANSLATE_API_KEY:
-        raise RuntimeError("GOOGLE_TRANSLATE_API_KEY is not configured")
-
-    if src_lang == "tam_Taml":
-        source = "ta"
-    elif src_lang == "eng_Latn":
-        source = "en"
-    else:
-        raise RuntimeError(f"Unsupported Google source language: {src_lang}")
-
-    if tgt_lang == "tam_Taml":
-        target = "ta"
-    elif tgt_lang == "eng_Latn":
-        target = "en"
-    else:
-        raise RuntimeError(f"Unsupported Google target language: {tgt_lang}")
-
-    import urllib.request
-    import urllib.parse
-
-    url = (
-        "https://translation.googleapis.com/language/translate/v2"
-        "?key=" + urllib.parse.quote(GOOGLE_TRANSLATE_API_KEY)
-    )
-
-    payload = urllib.parse.urlencode({
-        "q": text,
-        "source": source,
-        "target": target,
-        "format": "text"
-    }).encode("utf-8")
-
-    request = urllib.request.Request(
-        url,
-        data=payload,
-        method="POST",
-        headers={
-            "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8"
-        }
-    )
-
-    try:
-        with urllib.request.urlopen(request, timeout=60) as response:
-            data = json.loads(response.read().decode("utf-8"))
-    except Exception as e:
-        raise RuntimeError(f"Google Translate request failed: {e}")
-
-    try:
-        translated = data["data"]["translations"][0]["translatedText"].strip()
-    except Exception:
-        raise RuntimeError(
-            "Google Translate returned an unexpected response: "
-            + json.dumps(data, ensure_ascii=False)[:2000]
-        )
-
-    if not translated:
-        raise RuntimeError("Google Translate returned empty translation")
-
-    return translated
-
-
-def correct_translation_terms(text, src_lang, tgt_lang):
-    """Apply safe terminology corrections after LLM translation."""
-    if not text:
-        return text
-
-    if src_lang == "tam_Taml" and tgt_lang == "eng_Latn":
-        replacements = {
-            "the Dragon to choose you as its warrior": "choose you as the Dragon Warrior",
-            "the Dragon to choose you as its warrior.": "choose you as the Dragon Warrior.",
-            "Hey, maybe it was a mistake for the Dragon": "Panda, it may have been a mistake to choose you as the Dragon Warrior",
-        }
-
-        for old, new in replacements.items():
-            text = text.replace(old, new)
-
-    return text
-
-
 def translate_movie_dialogue(text, src_lang="tam_Taml", tgt_lang="eng_Latn", role="Other"):
     """
     Translate movie dialogue segments using SMaLL-100.
@@ -545,8 +454,16 @@ def translate_text(text, src_lang="tam_Taml", tgt_lang="eng_Latn"):
         return ""
 
     lang_map = {
-        "tam_Taml": "ta",
-        "eng_Latn": "en",
+        "eng_Latn": "eng_Latn",
+        "spa_Latn": "spa_Latn",
+        "tam_Taml": "tam_Taml",
+        "hin_Deva": "hin_Deva",
+        "zho_Hans": "zho_Hans",
+        "fra_Latn": "fra_Latn",
+        "por_Latn": "por_Latn",
+        "deu_Latn": "deu_Latn",
+        "jpn_Jpan": "jpn_Jpan",
+        "kor_Hang": "kor_Hang",
     }
 
     if src_lang not in lang_map or tgt_lang not in lang_map:
@@ -642,26 +559,79 @@ def merge_video_audio(video_path, audio_path, output_path):
 def get_multivoice_voice(role, direction):
     """
     Select a different TTS voice for each detected movie character.
+    Supports all 10 target languages.
     """
     role = str(role or "Other").strip().lower()
     direction = str(direction or "ta-en").strip().lower()
 
-    if direction == "ta-en":
-        voices = {
+    # Voice is selected by the DUBBED/target language.
+    lang = direction.split("-")[-1]
+
+    voices = {
+        "en": {
             "hero": "en-US-AndrewNeural",
             "heroine": "en-US-AvaNeural",
             "villain": "en-US-ChristopherNeural",
             "other": "en-US-BrianNeural",
-        }
-    else:
-        voices = {
+        },
+        "es": {
+            "hero": "es-ES-AlvaroNeural",
+            "heroine": "es-ES-ElviraNeural",
+            "villain": "es-MX-JorgeNeural",
+            "other": "es-MX-DaliaNeural",
+        },
+        "ta": {
             "hero": "ta-IN-ValluvarNeural",
             "heroine": "ta-IN-PallaviNeural",
-            "villain": "ta-IN-ValluvarNeural",
-            "other": "ta-IN-PallaviNeural",
-        }
+            "villain": "ta-LK-KumarNeural",
+            "other": "ta-LK-SaranyaNeural",
+        },
+        "hi": {
+            "hero": "hi-IN-MadhurNeural",
+            "heroine": "hi-IN-SwaraNeural",
+            "villain": "hi-IN-MadhurNeural",
+            "other": "hi-IN-SwaraNeural",
+        },
+        "zh": {
+            "hero": "zh-CN-YunjianNeural",
+            "heroine": "zh-CN-XiaoxiaoNeural",
+            "villain": "zh-CN-YunyangNeural",
+            "other": "zh-CN-XiaoyiNeural",
+        },
+        "fr": {
+            "hero": "fr-FR-HenriNeural",
+            "heroine": "fr-FR-EloiseNeural",
+            "villain": "fr-FR-RemyMultilingualNeural",
+            "other": "fr-FR-DeniseNeural",
+        },
+        "pt": {
+            "hero": "pt-BR-AntonioNeural",
+            "heroine": "pt-BR-FranciscaNeural",
+            "villain": "pt-PT-DuarteNeural",
+            "other": "pt-PT-RaquelNeural",
+        },
+        "de": {
+            "hero": "de-DE-ChristophNeural",
+            "heroine": "de-DE-TanjaNeural",
+            "villain": "de-CH-JanNeural",
+            "other": "de-AT-IngridNeural",
+        },
+        "ja": {
+            "hero": "ja-JP-KeitaNeural",
+            "heroine": "ja-JP-NanamiNeural",
+            "villain": "ja-JP-KeitaNeural",
+            "other": "ja-JP-NanamiNeural",
+        },
+        "ko": {
+            "hero": "ko-KR-InJoonNeural",
+            "heroine": "ko-KR-SunHiNeural",
+            "villain": "ko-KR-HyunsuMultilingualNeural",
+            "other": "ko-KR-SunHiNeural",
+        },
+    }
 
-    return voices.get(role, voices["other"])
+    selected = voices.get(lang, voices["en"])
+    return selected.get(role, selected["other"])
 
 
 def synthesize_tts(text, output_path, voice="en-US-JennyNeural"):
