@@ -1488,7 +1488,6 @@ class Handler(BaseHTTPRequestHandler):
                     repr(e),
                     flush=True
                 )
-
                 self.send_json({
                     "status": "error",
                     "stage": "translation_tts",
