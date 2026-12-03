@@ -715,11 +715,15 @@ def translate_timestamped_segments_batch(
     translated_segments = []
 
     for item in items:
+        log_memory(f"SMALL100 BEFORE SEGMENT {item['index'] + 1}")
+
         translated = translate_text(
             item["text"],
             src_lang=src_lang,
             tgt_lang=tgt_lang
         )
+
+        log_memory(f"SMALL100 AFTER SEGMENT {item['index'] + 1}")
 
         if not translated:
             raise RuntimeError(
