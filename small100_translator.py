@@ -227,10 +227,11 @@ def translate(text, source_lang, target_lang):
 
     result = decode(generated)
 
-    # Release the large decoder session after each translation.
+    # Release ONNX sessions and temporary arrays after translation.
     _decoder = None
-    del enc
-    del out
+    _encoder = None
+
+    del feeds, past, enc, out
     gc.collect()
 
     return result
