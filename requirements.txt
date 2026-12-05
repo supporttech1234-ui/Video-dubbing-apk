@@ -1,4 +1,2 @@
 edge-tts
-numpy
-onnxruntime
 groq

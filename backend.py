@@ -6,7 +6,6 @@ import os
 import uuid
 import subprocess
 import shutil
-import small100_translator
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 UPLOAD_DIR = os.path.join(BASE_DIR, "uploads")
@@ -45,36 +44,6 @@ def ensure_whisper_model():
     print("WHISPER MODEL: download complete", flush=True)
 
 os.makedirs(UPLOAD_DIR, exist_ok=True)
-SMALL100_BASE = os.path.join(BASE_DIR, "small100")
-SMALL100_FILES = {
-    "onnx/encoder_model.onnx": "https://huggingface.co/casawolice/small100-onnx/resolve/main/onnx/encoder_model.onnx",
-    "onnx/decoder_model_merged.onnx": "https://huggingface.co/casawolice/small100-onnx/resolve/main/onnx/decoder_model_merged.onnx",
-    "tokenizer.json": "https://huggingface.co/casawolice/small100-onnx/resolve/main/tokenizer.json",
-    "lang_tokens.json": "https://huggingface.co/casawolice/small100-onnx/resolve/main/lang_tokens.json",
-}
-
-def ensure_small100_model():
-    import urllib.request
-    os.makedirs(SMALL100_BASE, exist_ok=True)
-
-    for relative_path, url in SMALL100_FILES.items():
-        target = os.path.join(SMALL100_BASE, relative_path)
-        os.makedirs(os.path.dirname(target), exist_ok=True)
-
-        if os.path.exists(target) and os.path.getsize(target) > 1000:
-            print(f"SMALL100: already available {relative_path}", flush=True)
-            continue
-
-        print(f"SMALL100: downloading {relative_path}", flush=True)
-        temp = target + ".download"
-        urllib.request.urlretrieve(url, temp)
-        os.replace(temp, target)
-        print(f"SMALL100: download complete {relative_path}", flush=True)
-
-    print("SMALL100: model ready", flush=True)
-
-ensure_small100_model()
-small100_translator.BASE = SMALL100_BASE
 
 if not GROQ_API_KEY:
     ensure_whisper_model()
@@ -419,7 +388,7 @@ DIALOGUES:
 
 def translate_movie_dialogue(text, src_lang="tam_Taml", tgt_lang="eng_Latn", role="Other"):
     """
-    Translate movie dialogue segments using SMaLL-100.
+    Translate movie dialogue segments using Groq.
     Keeps the existing segment-based TTS pipeline unchanged.
     """
     segments = split_dialogue_segments(text)
@@ -438,12 +407,12 @@ def translate_movie_dialogue(text, src_lang="tam_Taml", tgt_lang="eng_Latn", rol
 
         if not translated:
             raise RuntimeError(
-                f"Empty SMaLL-100 translation returned for segment {i + 1}"
+                f"Empty Groq translation returned for segment {i + 1}"
             )
 
         translated_segments.append(translated)
         print(
-            f"SMALL100 TRANSLATION: segment {i + 1}/{len(segments)}",
+            f"GROQ TRANSLATION: segment {i + 1}/{len(segments)}",
             flush=True
         )
 
@@ -715,7 +684,7 @@ def translate_timestamped_segments_batch(
     tgt_lang="eng_Latn",
     role="Other"
 ):
-    """Translate timestamped dialogue segments using SMaLL-100."""
+    """Translate timestamped dialogue segments using Groq."""
     if not segments:
         raise RuntimeError("No segments available for translation")
 
@@ -736,14 +705,14 @@ def translate_timestamped_segments_batch(
         raise RuntimeError("No usable dialogue segments for translation")
 
     print(
-        f"SMALL100 BATCH TRANSLATION START: {len(items)} segments",
+        f"GROQ BATCH TRANSLATION START: {len(items)} segments",
         flush=True
     )
 
     translated_segments = []
 
     for item in items:
-        log_memory(f"SMALL100 BEFORE SEGMENT {item['index'] + 1}")
+        log_memory(f"GROQ BEFORE SEGMENT {item['index'] + 1}")
 
         translated = translate_text(
             item["text"],
@@ -751,11 +720,11 @@ def translate_timestamped_segments_batch(
             tgt_lang=tgt_lang
         )
 
-        log_memory(f"SMALL100 AFTER SEGMENT {item['index'] + 1}")
+        log_memory(f"GROQ AFTER SEGMENT {item['index'] + 1}")
 
         if not translated:
             raise RuntimeError(
-                f"Empty SMaLL-100 translation for segment {item['index'] + 1}"
+                f"Empty Groq translation for segment {item['index'] + 1}"
             )
 
         translated_segments.append({
@@ -774,18 +743,18 @@ def translate_timestamped_segments_batch(
         })
 
         print(
-            f"SMALL100 TRANSLATION: segment "
+            f"GROQ TRANSLATION: segment "
             f"{item['index'] + 1}/{len(items)}",
             flush=True
         )
 
     if len(translated_segments) != len(items):
         raise RuntimeError(
-            "SMaLL-100 translation count mismatch"
+            "Groq translation count mismatch"
         )
 
     print(
-        f"SMALL100 BATCH TRANSLATION OK: "
+        f"GROQ BATCH TRANSLATION OK: "
         f"{len(translated_segments)} segments",
         flush=True
     )
