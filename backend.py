@@ -466,21 +466,22 @@ def log_memory(label):
         )
 
 
+
 def translate_text(text, src_lang="tam_Taml", tgt_lang="eng_Latn"):
-    if not text.strip():
+    if not text or not text.strip():
         return ""
 
     lang_map = {
-        "eng_Latn": "eng_Latn",
-        "spa_Latn": "spa_Latn",
-        "tam_Taml": "tam_Taml",
-        "hin_Deva": "hin_Deva",
-        "zho_Hans": "zho_Hans",
-        "fra_Latn": "fra_Latn",
-        "por_Latn": "por_Latn",
-        "deu_Latn": "deu_Latn",
-        "jpn_Jpan": "jpn_Jpan",
-        "kor_Hang": "kor_Hang",
+        "eng_Latn": "English",
+        "spa_Latn": "Spanish",
+        "tam_Taml": "Tamil",
+        "hin_Deva": "Hindi",
+        "zho_Hans": "Chinese (Simplified)",
+        "fra_Latn": "French",
+        "por_Latn": "Portuguese",
+        "deu_Latn": "German",
+        "jpn_Jpan": "Japanese",
+        "kor_Hang": "Korean",
     }
 
     if src_lang not in lang_map or tgt_lang not in lang_map:
@@ -488,18 +489,45 @@ def translate_text(text, src_lang="tam_Taml", tgt_lang="eng_Latn"):
             f"Unsupported translation direction: {src_lang} -> {tgt_lang}"
         )
 
-    translated = small100_translator.translate(
-        text,
-        lang_map[src_lang],
-        lang_map[tgt_lang]
-    ).strip()
+    if not GROQ_API_KEY:
+        raise RuntimeError("GROQ_API_KEY is not configured")
+
+    from groq import Groq
+    client = Groq(api_key=GROQ_API_KEY)
+
+    response = client.chat.completions.create(
+        model="qwen/qwen3.8-27b",
+        messages=[
+            {
+                "role": "system",
+                "content": (
+                    "You are a professional movie dialogue translator. "
+                    "Translate naturally and accurately. Preserve the meaning, "
+                    "emotion, names and dialogue style. Return only the translation. "
+                    "Do not explain or add notes."
+                )
+            },
+            {
+                "role": "user",
+                "content": (
+                    f"Translate from {lang_map[src_lang]} "
+                    f"to {lang_map[tgt_lang]}.\n"
+                    "Keep the original meaning and natural spoken dialogue style.\n\n"
+                    f"TEXT:\n{text}"
+                )
+            }
+        ],
+        temperature=0.2,
+        max_completion_tokens=2048,
+        include_reasoning=False
+    )
+
+    translated = response.choices[0].message.content.strip()
 
     if not translated:
-        raise RuntimeError("SMaLL-100 translation returned empty result")
+        raise RuntimeError("Groq translation returned empty result")
 
-    print("SMaLL-100 TRANSLATION:")
-    print(translated)
-
+    print("GROQ TRANSLATION:", translated, flush=True)
     return translated
 
 
