@@ -386,6 +386,85 @@ DIALOGUES:
     return result
 
 
+
+def detect_timestamped_dialogue_roles(segments):
+    """Classify the exact timestamped subtitle segments by role."""
+    if not segments:
+        return ["Other"] * len(segments)
+
+    if not GROQ_API_KEY:
+        print("MULTI VOICE: GROQ key missing; using Other", flush=True)
+        return ["Other"] * len(segments)
+
+    from groq import Groq
+
+    numbered = "\n".join(
+        f"{i + 1}. {str(seg.get('text', '')).strip()}"
+        for i, seg in enumerate(segments)
+    )
+
+    prompt = f"""
+Classify each numbered movie dialogue line as Hero, Heroine, Villain, or Other.
+Use context only when reasonably clear. If uncertain, choose Other.
+Return ONLY valid JSON:
+[{{"index": 1, "role": "Hero"}}]
+
+DIALOGUES:
+{numbered}
+"""
+
+    try:
+        client = Groq(api_key=GROQ_API_KEY)
+        response = client.chat.completions.create(
+            model="qwen/qwen3.8-27b",
+            messages=[
+                {
+                    "role": "system",
+                    "content": "Classify dialogue roles. Return only the requested JSON."
+                },
+                {"role": "user", "content": prompt}
+            ],
+            temperature=0.2,
+            max_completion_tokens=2048,
+            include_reasoning=False
+        )
+
+        raw = response.choices[0].message.content.strip()
+        if raw.startswith("```"):
+            raw = raw.split("\n", 1)[-1].rsplit("```", 1)[0].strip()
+
+        classifications = json.loads(raw)
+        role_map = {
+            "hero": "Hero",
+            "heroine": "Heroine",
+            "villain": "Villain",
+            "other": "Other"
+        }
+        result = ["Other"] * len(segments)
+
+        for item in classifications:
+            index = int(item.get("index", 0)) - 1
+            role = role_map.get(
+                str(item.get("role", "Other")).strip().lower(),
+                "Other"
+            )
+            if 0 <= index < len(result):
+                result[index] = role
+
+        print(
+            f"MULTI VOICE: classified {len(result)} timestamped segments",
+            flush=True
+        )
+        return result
+
+    except Exception as e:
+        print(
+            f"MULTI VOICE: classification failed; using Other: {e}",
+            flush=True
+        )
+        return ["Other"] * len(segments)
+
+
 def translate_movie_dialogue(text, src_lang="tam_Taml", tgt_lang="eng_Latn", role="Other"):
     """
     Translate movie dialogue segments using Groq.
@@ -766,7 +845,9 @@ def build_timestamped_dubbed_audio(
     segments,
     src_lang,
     tgt_lang,
-    voice
+    voice,
+    voice_mode="one",
+    direction="ta-en"
 ):
     """
     Translate timestamped segments, generate TTS, fit each TTS
@@ -788,6 +869,12 @@ def build_timestamped_dubbed_audio(
 
     try:
         total = len(segments)
+
+        segment_roles = (
+            detect_timestamped_dialogue_roles(segments)
+            if voice_mode == "multi"
+            else ["Other"] * total
+        )
 
         # Translate all SRT dialogue segments in ONE Groq request.
         translated_segments = translate_timestamped_segments_batch(
@@ -879,15 +966,28 @@ def build_timestamped_dubbed_audio(
                 fitted_name
             )
 
+            segment_role = (
+                segment_roles[i]
+                if i < len(segment_roles)
+                else "Other"
+            )
+
+            segment_voice = (
+                get_multivoice_voice(segment_role, direction)
+                if voice_mode == "multi"
+                else voice
+            )
+
             print(
-                f"DUB TTS START: voice={voice}",
+                f"DUB TTS START: segment={i + 1} "
+                f"role={segment_role} voice={segment_voice}",
                 flush=True
             )
 
             synthesize_tts(
                 translated,
                 raw_path,
-                voice=voice
+                voice=segment_voice
             )
 
             probe_cmd = [
@@ -1429,7 +1529,9 @@ class Handler(BaseHTTPRequestHandler):
                         usable_segments,
                         src_lang=src_lang,
                         tgt_lang=tgt_lang,
-                        voice=tts_voice
+                        voice=tts_voice,
+                        voice_mode=voice_mode,
+                        direction=direction
                     )
                 )
 
