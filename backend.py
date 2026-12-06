@@ -728,6 +728,8 @@ def get_multivoice_voice(role, direction):
 
 
 def synthesize_tts(text, output_path, voice="en-US-JennyNeural"):
+    import time
+
     if not text.strip():
         raise RuntimeError("TTS text is empty")
 
@@ -738,24 +740,57 @@ def synthesize_tts(text, output_path, voice="en-US-JennyNeural"):
         "--write-media", output_path,
     ]
 
-    result = subprocess.run(
-        cmd,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-        text=True
+    delays = [2, 5, 10]
+    last_error = "Unknown TTS error"
+
+    for attempt in range(4):
+        try:
+            if os.path.exists(output_path):
+                os.remove(output_path)
+
+            print(
+                f"TTS ATTEMPT {attempt + 1}/4: {voice}",
+                flush=True
+            )
+
+            result = subprocess.run(
+                cmd,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+                timeout=180
+            )
+
+            print("TTS ENGINE OUTPUT:", flush=True)
+            print(result.stdout, flush=True)
+
+            if (
+                result.returncode == 0
+                and os.path.exists(output_path)
+                and os.path.getsize(output_path) > 0
+            ):
+                print("TTS SUCCESS", flush=True)
+                return output_path
+
+            last_error = result.stdout or "TTS output missing or empty"
+
+        except Exception as e:
+            last_error = str(e)
+
+        if os.path.exists(output_path):
+            os.remove(output_path)
+
+        print(
+            f"TTS RETRY {attempt + 1}/4 FAILED: {last_error}",
+            flush=True
+        )
+
+        if attempt < 3:
+            time.sleep(delays[attempt])
+
+    raise RuntimeError(
+        f"TTS failed after 4 attempts: {last_error}"
     )
-
-    print("TTS ENGINE OUTPUT:")
-    print(result.stdout)
-
-    if result.returncode != 0:
-        raise RuntimeError("TTS failed")
-
-    if not os.path.exists(output_path) or os.path.getsize(output_path) == 0:
-        raise RuntimeError("TTS output file was not created")
-
-    return output_path
-
 
 def translate_timestamped_segments_batch(
     segments,
