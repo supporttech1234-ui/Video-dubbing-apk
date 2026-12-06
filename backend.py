@@ -617,7 +617,7 @@ def merge_video_audio(video_path, audio_path, output_path):
         "-i", audio_path,
         "-filter_complex",
         "[0:a]volume=0.15[orig];"
-        "[1:a]volume=1.0[dub];"
+        "[1:a]volume=1.5[dub];"
         "[orig][dub]amix=inputs=2:duration=longest:dropout_transition=0[out]",
         "-map", "0:v:0",
         "-map", "[out]",
