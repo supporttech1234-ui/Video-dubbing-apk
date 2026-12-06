@@ -56,9 +56,10 @@ def transcribe_with_groq_chunked(audio_path):
     import subprocess
     import tempfile
     import math
+    from concurrent.futures import ThreadPoolExecutor
 
-    CHUNK_SECONDS = 30
-    total_duration = 0.0
+    CHUNK_SECONDS = 60
+    MAX_WORKERS = 2
 
     probe = subprocess.run(
         [
@@ -73,27 +74,32 @@ def transcribe_with_groq_chunked(audio_path):
     )
 
     total_duration = float(probe.stdout.strip())
+    chunk_count = math.ceil(total_duration / CHUNK_SECONDS)
+
     print(
-        f"GROQ CHUNKED TRANSCRIPTION: {total_duration:.2f}s total, "
-        f"chunks={math.ceil(total_duration / CHUNK_SECONDS)}",
+        f"GROQ PARALLEL TRANSCRIPTION: {total_duration:.2f}s, "
+        f"chunks={chunk_count}, workers={MAX_WORKERS}",
         flush=True
     )
 
     all_segments = []
     all_text = []
 
+    class ChunkedTranscription:
+        pass
+
     with tempfile.TemporaryDirectory() as tmpdir:
-        chunk_count = math.ceil(total_duration / CHUNK_SECONDS)
+        jobs = []
 
         for i in range(chunk_count):
-            start = i * CHUNK_SECONDS
-            duration = min(CHUNK_SECONDS, total_duration - start)
+            start_time = i * CHUNK_SECONDS
+            duration = min(CHUNK_SECONDS, total_duration - start_time)
             chunk_path = os.path.join(tmpdir, f"chunk_{i:03d}.wav")
 
             subprocess.run(
                 [
                     "ffmpeg", "-y",
-                    "-ss", str(start),
+                    "-ss", str(start_time),
                     "-i", audio_path,
                     "-t", str(duration),
                     "-ac", "1",
@@ -106,50 +112,48 @@ def transcribe_with_groq_chunked(audio_path):
                 check=True
             )
 
-            print(
-                f"GROQ CHUNK {i + 1}/{chunk_count} START "
-                f"(offset={start:.2f}s)",
-                flush=True
-            )
+            jobs.append((i, start_time, chunk_path))
 
+        def transcribe_job(job):
+            i, start_time, chunk_path = job
+            print(f"GROQ CHUNK {i + 1}/{chunk_count} START", flush=True)
             result = transcribe_with_groq(chunk_path)
+            print(f"GROQ CHUNK {i + 1}/{chunk_count} COMPLETE", flush=True)
+            return i, start_time, result
 
-            chunk_text = getattr(result, "text", "") or ""
-            if chunk_text.strip():
-                all_text.append(chunk_text.strip())
+        with ThreadPoolExecutor(max_workers=MAX_WORKERS) as executor:
+            futures = [executor.submit(transcribe_job, job) for job in jobs]
 
-            for seg in (getattr(result, "segments", None) or []):
-                if isinstance(seg, dict):
-                    seg_start = float(seg.get("start", 0.0) or 0.0)
-                    seg_end = float(seg.get("end", seg_start) or seg_start)
-                    seg_text = seg.get("text", "") or ""
-                else:
-                    seg_start = float(getattr(seg, "start", 0.0) or 0.0)
-                    seg_end = float(getattr(seg, "end", seg_start) or seg_start)
-                    seg_text = getattr(seg, "text", "") or ""
+            for future in futures:
+                i, start_time, result = future.result()
 
-                all_segments.append({
-                    "id": len(all_segments),
-                    "start": round(seg_start + start, 3),
-                    "end": round(seg_end + start, 3),
-                    "text": str(seg_text).strip()
-                })
+                chunk_text = getattr(result, "text", "") or ""
+                if chunk_text.strip():
+                    all_text.append(chunk_text.strip())
 
-            print(
-                f"GROQ CHUNK {i + 1}/{chunk_count} COMPLETE",
-                flush=True
-            )
+                for seg in (getattr(result, "segments", None) or []):
+                    if isinstance(seg, dict):
+                        seg_start = float(seg.get("start", 0.0) or 0.0)
+                        seg_end = float(seg.get("end", seg_start) or seg_start)
+                        seg_text = seg.get("text", "") or ""
+                    else:
+                        seg_start = float(getattr(seg, "start", 0.0) or 0.0)
+                        seg_end = float(getattr(seg, "end", seg_start) or seg_start)
+                        seg_text = getattr(seg, "text", "") or ""
 
-    class ChunkedTranscription:
-        pass
+                    all_segments.append({
+                        "id": len(all_segments),
+                        "start": round(seg_start + start_time, 3),
+                        "end": round(seg_end + start_time, 3),
+                        "text": str(seg_text).strip()
+                    })
 
     merged = ChunkedTranscription()
     merged.text = " ".join(all_text).strip()
     merged.segments = all_segments
 
     print(
-        f"GROQ CHUNKED TRANSCRIPTION COMPLETE: "
-        f"{len(all_segments)} segments",
+        f"GROQ PARALLEL TRANSCRIPTION COMPLETE: {len(all_segments)} segments",
         flush=True
     )
 
