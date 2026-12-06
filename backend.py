@@ -1,3 +1,4 @@
+from concurrent.futures import ThreadPoolExecutor
 import os
 from http.server import BaseHTTPRequestHandler, HTTPServer
 import sys
@@ -925,228 +926,168 @@ def build_timestamped_dubbed_audio(
         }
 
         translated_segments = []
+        tts_jobs = []
 
+        # Prepare all valid subtitle jobs first.
         for i, seg in enumerate(segments):
             text = str(seg.get("text", "")).strip()
 
-            # Skip punctuation-only SRT segments.
             if not text or not any(ch.isalnum() for ch in text):
-                print(
-                    f"DUB SKIP NON-SPEECH SEGMENT {i + 1}: {text!r}",
-                    flush=True
-                )
+                print(f"DUB SKIP NON-SPEECH SEGMENT {i + 1}: {text!r}", flush=True)
                 continue
 
-            if not text:
-                print(
-                    f"DUB SKIP EMPTY SEGMENT {i + 1}",
-                    flush=True
-                )
-                continue
+            start_time = float(seg.get("start", 0))
+            end_time = float(seg.get("end", start_time))
 
-            start = float(seg.get("start", 0))
-            end = float(seg.get("end", start))
+            if end_time <= start_time:
+                end_time = start_time + 0.5
 
-            if end <= start:
-                end = start + 0.5
-
-            target_duration = max(0.5, end - start)
-
-            print(
-                f"DUB SEGMENT {i + 1}/{total}: "
-                f"{start:.2f}s -> {end:.2f}s "
-                f"target={target_duration:.2f}s",
-                flush=True
-            )
-
+            target_duration = max(0.5, end_time - start_time)
             segment_id = int(seg.get("id", i))
-            translated = translation_by_index.get(
-                segment_id,
-                ""
-            ).strip()
-
-            print(
-                f"DUB TRANSLATED TEXT: {translated!r}",
-                flush=True
-            )
+            translated = translation_by_index.get(segment_id, "").strip()
 
             if not translated:
-                print(
-                    "DUB WARNING: empty translation",
-                    flush=True
-                )
+                print(f"DUB WARNING: empty translation for segment {i + 1}", flush=True)
                 continue
 
-            translated_segments.append({
-                "id": int(seg.get("id", i)),
-                "start": start,
-                "end": end,
-                "text": text,
-                "translated_text": translated
-            })
-
-            raw_name = (
-                f"raw_{i}_{uuid.uuid4().hex}.mp3"
-            )
-            fitted_name = (
-                f"segment_{i}_{uuid.uuid4().hex}.mp3"
-            )
-
-            raw_path = os.path.join(
-                work_dir,
-                raw_name
-            )
-            fitted_path = os.path.join(
-                work_dir,
-                fitted_name
-            )
-
             segment_role = (
-                segment_roles[i]
-                if i < len(segment_roles)
-                else "Other"
+                segment_roles[i] if i < len(segment_roles) else "Other"
             )
-
             segment_voice = (
                 get_multivoice_voice(segment_role, direction)
                 if voice_mode == "multi"
                 else voice
             )
 
-            print(
-                f"DUB TTS START: segment={i + 1} "
-                f"role={segment_role} voice={segment_voice}",
-                flush=True
+            raw_path = os.path.join(
+                work_dir, f"raw_{i}_{uuid.uuid4().hex}.mp3"
+            )
+            fitted_path = os.path.join(
+                work_dir, f"segment_{i}_{uuid.uuid4().hex}.mp3"
             )
 
-            synthesize_tts(
-                translated,
-                raw_path,
-                voice=segment_voice
-            )
+            translated_segments.append({
+                "id": segment_id,
+                "start": start_time,
+                "end": end_time,
+                "text": text,
+                "translated_text": translated
+            })
 
-            probe_cmd = [
-                "ffprobe",
-                "-v", "error",
-                "-show_entries", "format=duration",
-                "-of",
-                "default=noprint_wrappers=1:nokey=1",
-                raw_path
+            tts_jobs.append({
+                "index": i,
+                "start": start_time,
+                "target_duration": target_duration,
+                "translated": translated,
+                "voice": segment_voice,
+                "raw_path": raw_path,
+                "fitted_path": fitted_path
+            })
+
+        # Generate up to 3 TTS clips concurrently.
+        with ThreadPoolExecutor(max_workers=3) as executor:
+            futures = [
+                executor.submit(
+                    synthesize_tts,
+                    job["translated"],
+                    job["raw_path"],
+                    voice=job["voice"]
+                )
+                for job in tts_jobs
             ]
 
-            probe = subprocess.run(
-                probe_cmd,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.STDOUT,
-                text=True
-            )
+            # Fit clips in subtitle order to preserve SRT timing.
+            for job, future in zip(tts_jobs, futures):
+                future.result()
 
-            if probe.returncode != 0:
-                raise RuntimeError(
-                    "Could not determine TTS duration"
-                )
+                raw_path = job["raw_path"]
+                fitted_path = job["fitted_path"]
+                target_duration = job["target_duration"]
+                start_time = job["start"]
 
-            raw_duration = float(
-                probe.stdout.strip()
-            )
-
-            print(
-                f"DUB RAW TTS: "
-                f"{raw_duration:.3f}s -> "
-                f"target {target_duration:.3f}s",
-                flush=True
-            )
-
-            # SRT timing is the master.
-            # Fit every TTS clip inside its exact SRT window.
-            tempo = raw_duration / target_duration
-            tempo = max(0.50, min(4.0, tempo))
-
-            tempo_cmd = [
-                "ffmpeg",
-                "-y",
-                "-i",
-                raw_path,
-                "-filter:a",
-                f"atempo={tempo:.6f}",
-                "-c:a",
-                "libmp3lame",
-                "-b:a",
-                "192k",
-                fitted_path
-            ]
-
-            tempo_result = subprocess.run(
-                tempo_cmd,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.STDOUT,
-                text=True
-            )
-
-            if tempo_result.returncode != 0:
-                raise RuntimeError(
-                    "TTS timing adjustment failed: "
-                    + tempo_result.stdout[-3000:]
-                )
-
-            fitted_duration = float(
-                subprocess.run(
+                probe = subprocess.run(
                     [
-                        "ffprobe",
-                        "-v", "error",
+                        "ffprobe", "-v", "error",
                         "-show_entries", "format=duration",
-                        "-of",
-                        "default=noprint_wrappers=1:nokey=1",
+                        "-of", "default=noprint_wrappers=1:nokey=1",
+                        raw_path
+                    ],
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.STDOUT,
+                    text=True
+                )
+
+                if probe.returncode != 0:
+                    raise RuntimeError("Could not determine TTS duration")
+
+                raw_duration = float(probe.stdout.strip())
+                tempo = max(0.50, min(4.0, raw_duration / target_duration))
+
+                tempo_result = subprocess.run(
+                    [
+                        "ffmpeg", "-y", "-i", raw_path,
+                        "-filter:a", f"atempo={tempo:.6f}",
+                        "-c:a", "libmp3lame", "-b:a", "192k",
                         fitted_path
                     ],
                     stdout=subprocess.PIPE,
                     stderr=subprocess.STDOUT,
                     text=True
-                ).stdout.strip()
-            )
+                )
 
-            # Never allow TTS to cross the SRT end time.
-            if fitted_duration > target_duration:
-                trim_path = fitted_path + ".trim.mp3"
+                if tempo_result.returncode != 0:
+                    raise RuntimeError(
+                        "TTS timing adjustment failed: "
+                        + tempo_result.stdout[-3000:]
+                    )
 
-                trim_result = subprocess.run(
+                fitted_probe = subprocess.run(
                     [
-                        "ffmpeg",
-                        "-y",
-                        "-i",
-                        fitted_path,
-                        "-t",
-                        f"{target_duration:.3f}",
-                        "-c:a",
-                        "libmp3lame",
-                        "-b:a",
-                        "192k",
-                        trim_path
+                        "ffprobe", "-v", "error",
+                        "-show_entries", "format=duration",
+                        "-of", "default=noprint_wrappers=1:nokey=1",
+                        fitted_path
                     ],
                     stdout=subprocess.PIPE,
                     stderr=subprocess.STDOUT,
                     text=True
                 )
 
-                if trim_result.returncode != 0:
-                    raise RuntimeError(
-                        "TTS exact-duration trim failed: "
-                        + trim_result.stdout[-3000:]
+                if fitted_probe.returncode != 0:
+                    raise RuntimeError("Could not determine fitted TTS duration")
+
+                fitted_duration = float(fitted_probe.stdout.strip())
+
+                if fitted_duration > target_duration:
+                    trim_path = fitted_path + ".trim.mp3"
+                    trim_result = subprocess.run(
+                        [
+                            "ffmpeg", "-y", "-i", fitted_path,
+                            "-t", f"{target_duration:.3f}",
+                            "-c:a", "libmp3lame", "-b:a", "192k",
+                            trim_path
+                        ],
+                        stdout=subprocess.PIPE,
+                        stderr=subprocess.STDOUT,
+                        text=True
                     )
 
-                os.replace(trim_path, fitted_path)
-                fitted_duration = target_duration
+                    if trim_result.returncode != 0:
+                        raise RuntimeError(
+                            "TTS exact-duration trim failed: "
+                            + trim_result.stdout[-3000:]
+                        )
 
-            print(
-                f"DUB TTS FITTED: "
-                f"tempo={tempo:.3f}, "
-                f"duration={fitted_duration:.3f}s",
-                flush=True
-            )
+                    os.replace(trim_path, fitted_path)
+                    fitted_duration = target_duration
 
-            segment_files.append(
-                (start, fitted_path)
-            )
+                print(
+                    f"DUB TTS FITTED: tempo={tempo:.3f}, "
+                    f"duration={fitted_duration:.3f}s",
+                    flush=True
+                )
+
+                segment_files.append((start_time, fitted_path))
 
         if not segment_files:
             raise RuntimeError(
