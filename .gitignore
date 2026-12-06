@@ -39,3 +39,9 @@ backend.py.before_*
 
 # Local backend backups
 backend.py.before_groq_srt_fix
+
+# Permanently exclude SMaLL-100 local model files
+/small100/
+/translation-backend/small100/
+/translation-backend/small100_backend.py
+/small100_translator.py
