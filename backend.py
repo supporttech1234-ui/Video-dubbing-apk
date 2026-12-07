@@ -7,6 +7,7 @@ import os
 import uuid
 import subprocess
 import shutil
+import time
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 UPLOAD_DIR = os.path.join(BASE_DIR, "uploads")
@@ -45,6 +46,21 @@ def ensure_whisper_model():
     print("WHISPER MODEL: download complete", flush=True)
 
 os.makedirs(UPLOAD_DIR, exist_ok=True)
+
+
+def cleanup_old_uploads():
+    cutoff = time.time() - (48 * 60 * 60)
+
+    for entry in os.scandir(UPLOAD_DIR):
+        try:
+            if entry.is_file(follow_symlinks=False):
+                if entry.stat(follow_symlinks=False).st_mtime < cutoff:
+                    os.remove(entry.path)
+                    print(f"OLD UPLOAD DELETED: {entry.name}", flush=True)
+        except OSError as exc:
+            print(f"CLEANUP WARNING: {exc}", flush=True)
+
+
 
 if not GROQ_API_KEY:
     ensure_whisper_model()
@@ -1210,6 +1226,7 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
 
     def do_GET(self):
+        cleanup_old_uploads()
 
         if self.path == "/":
             self.send_json({
@@ -1268,6 +1285,7 @@ class Handler(BaseHTTPRequestHandler):
         }, 404)
 
     def do_POST(self):
+        cleanup_old_uploads()
         print("POST REQUEST:", self.path, flush=True)
 
         # TRANSLATION + TTS ENDPOINT
