@@ -745,16 +745,16 @@ def synthesize_tts(text, output_path, voice="en-US-JennyNeural"):
         "--write-media", output_path,
     ]
 
-    delays = [2, 5, 10]
+    delays = [5, 10, 20, 30, 45]
     last_error = "Unknown TTS error"
 
-    for attempt in range(4):
+    for attempt in range(len(delays) + 1):
         try:
             if os.path.exists(output_path):
                 os.remove(output_path)
 
             print(
-                f"TTS ATTEMPT {attempt + 1}/4: {voice}",
+                f"TTS ATTEMPT {attempt + 1}/{len(delays) + 1}: {voice}",
                 flush=True
             )
 
@@ -786,15 +786,15 @@ def synthesize_tts(text, output_path, voice="en-US-JennyNeural"):
             os.remove(output_path)
 
         print(
-            f"TTS RETRY {attempt + 1}/4 FAILED: {last_error}",
+            f"TTS RETRY {attempt + 1}/{len(delays) + 1} FAILED: {last_error}",
             flush=True
         )
 
-        if attempt < 3:
+        if attempt < len(delays):
             time.sleep(delays[attempt])
 
     raise RuntimeError(
-        f"TTS failed after 4 attempts: {last_error}"
+        f"TTS failed after {len(delays) + 1} attempts: {last_error}"
     )
 
 def translate_timestamped_segments_batch(
