@@ -587,7 +587,7 @@ def translate_text(text, src_lang="tam_Taml", tgt_lang="eng_Latn"):
             }
         ],
         temperature=0.2,
-        max_completion_tokens=2048,
+        max_completion_tokens=900,
         include_reasoning=False
     )
 
