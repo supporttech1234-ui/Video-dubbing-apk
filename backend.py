@@ -1761,6 +1761,13 @@ class Handler(BaseHTTPRequestHandler):
 
             boundary = marker.split("boundary=", 1)[-1].strip().strip('"').encode()
 
+            print("TRANSCRIBE HEADERS:", {
+                "Content-Length": content_length,
+                "Content-Type": marker,
+                "Transfer-Encoding": self.headers.get("Transfer-Encoding"),
+                "Expect": self.headers.get("Expect")
+            }, flush=True)
+
             # Read multipart body once.
             # Keep the existing Android multipart format compatible.
             print(f"TRANSCRIBE: waiting for body, Content-Length={content_length}", flush=True)
