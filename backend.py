@@ -1,6 +1,6 @@
 from concurrent.futures import ThreadPoolExecutor
 import os
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import sys
 import json
 import os
@@ -2298,7 +2298,7 @@ class Handler(BaseHTTPRequestHandler):
 if __name__ == "__main__":
     PORT = int(os.environ.get("PORT", "8081"))
 
-    server = HTTPServer(
+    server = ThreadingHTTPServer(
         ("0.0.0.0", PORT),
         Handler
     )
