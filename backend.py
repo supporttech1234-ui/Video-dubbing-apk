@@ -1741,7 +1741,9 @@ class Handler(BaseHTTPRequestHandler):
 
             # Read multipart body once.
             # Keep the existing Android multipart format compatible.
+            print(f"TRANSCRIBE: waiting for body, Content-Length={content_length}", flush=True)
             body = self.rfile.read(content_length)
+            print(f"TRANSCRIBE: body received, bytes={len(body)}", flush=True)
 
             audio_data = None
             video_data = None
