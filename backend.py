@@ -184,7 +184,7 @@ def transcribe_with_groq(audio_path):
 
     client = Groq(
         api_key=GROQ_API_KEY,
-        timeout=60.0
+        timeout=180.0
     )
 
     print(
