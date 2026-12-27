@@ -602,8 +602,7 @@ def translate_text(text, src_lang="tam_Taml", tgt_lang="eng_Latn"):
 
 def merge_video_audio(video_path, audio_path, output_path):
     duration_cmd = [
-        "ffprobe",
-        "-v", "error",
+        "ffprobe", "-v", "error",
         "-show_entries", "format=duration",
         "-of", "default=noprint_wrappers=1:nokey=1",
         video_path
@@ -617,31 +616,57 @@ def merge_video_audio(video_path, audio_path, output_path):
     )
 
     if duration_result.returncode != 0:
-        raise RuntimeError(
-            "Could not determine video duration"
-        )
+        raise RuntimeError("Could not determine video duration")
 
-    video_duration = float(
-        duration_result.stdout.strip()
+    video_duration = float(duration_result.stdout.strip())
+
+    audio_check_cmd = [
+        "ffprobe", "-v", "error",
+        "-select_streams", "a:0",
+        "-show_entries", "stream=index",
+        "-of", "csv=p=0",
+        video_path
+    ]
+
+    audio_check = subprocess.run(
+        audio_check_cmd,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True
     )
 
+    if audio_check.returncode != 0:
+        raise RuntimeError("Could not inspect original video audio")
+
+    has_original_audio = bool(audio_check.stdout.strip())
+
     print(
-        f"FFMPEG: original video duration = "
-        f"{video_duration:.2f}s",
+        f"FFMPEG: original video duration = {video_duration:.2f}s",
+        flush=True
+    )
+    print(
+        f"FFMPEG: original audio present = {has_original_audio}",
         flush=True
     )
 
-    cmd = [
-        "ffmpeg",
-        "-y",
-        "-i", video_path,
-        "-i", audio_path,
-        "-filter_complex",
-        "[0:a]volume=0.10[orig];"
-        "[1:a]volume=2.0[dub];"
-        "[orig][dub]amix=inputs=2:duration=longest:dropout_transition=0[out]",
-        "-map", "0:v:0",
-        "-map", "[out]",
+    cmd = ["ffmpeg", "-y", "-i", video_path, "-i", audio_path]
+
+    if has_original_audio:
+        cmd += [
+            "-filter_complex",
+            "[0:a]volume=0.10[orig];"
+            "[1:a]volume=2.0[dub];"
+            "[orig][dub]amix=inputs=2:duration=longest:dropout_transition=0[out]",
+            "-map", "0:v:0",
+            "-map", "[out]"
+        ]
+    else:
+        cmd += [
+            "-map", "0:v:0",
+            "-map", "1:a:0"
+        ]
+
+    cmd += [
         "-c:v", "copy",
         "-c:a", "aac",
         "-b:a", "192k",
@@ -656,16 +681,13 @@ def merge_video_audio(video_path, audio_path, output_path):
         text=True
     )
 
-    print("FFMPEG MERGE OUTPUT:")
-    print(result.stdout)
+    print("FFMPEG MERGE OUTPUT:", flush=True)
+    print(result.stdout, flush=True)
 
     if result.returncode != 0:
         raise RuntimeError("Video/audio merge failed")
 
-    if (
-        not os.path.exists(output_path)
-        or os.path.getsize(output_path) == 0
-    ):
+    if not os.path.exists(output_path) or os.path.getsize(output_path) == 0:
         raise RuntimeError("Merged video was not created")
 
     return output_path
